@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>vidstabrs Studio — WASM Motion Vector Visualizer</title>
+<style>
+  :root {
+    --bg: #0d1016;
+    --panel: #151a23;
+    --border: #262e3d;
+    --text: #e6ebf5;
+    --muted: #8d97ab;
+    --raw: #56b6c2;
+    --smooth: #e5c07b;
+    --vec: #98c379;
+    --accent: #61afef;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 20px;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  h1 { margin: 0; font-size: 20px; }
+  .badge {
+    font-size: 12px;
+    color: var(--muted);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: center;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 16px;
+  }
+  .ctrl { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  input[type="range"] { width: 130px; }
+  select, button, input[type="file"] {
+    background: #0d1117;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 16px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+  }
+  .card h2 {
+    margin: 0 0 10px;
+    font-size: 14px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+  }
+  canvas {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: #090b0f;
+    border-radius: 6px;
+    border: 1px solid #1f2531;
+  }
+  .legend { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>vidstabrs Studio — WASM Motion Vector Visualizer</h1>
+    <span class="badge" id="status">Loading WASM…</span>
+  </header>
+
+  <section class="controls">
+    <div class="ctrl">
+      <label>Load .trf (VID.STAB 1)</label>
+      <input type="file" id="trfFile" accept=".trf,.txt" />
+    </div>
+    <button id="sampleBtn">Load Sample Clip</button>
+    <div class="ctrl">
+      <label>Smoothing: <strong id="smoothVal">10</strong></label>
+      <input type="range" id="smoothing" min="0" max="30" value="10" />
+    </div>
+    <div class="ctrl">
+      <label>OptAlgo</label>
+      <select id="optAlgo">
+        <option value="0" selected>OptimalL1</option>
+        <option value="1">Gaussian</option>
+        <option value="2">Avg</option>
+      </select>
+    </div>
+    <div class="ctrl">
+      <label>OptZoom</label>
+      <select id="optZoom">
+        <option value="0">None (0)</option>
+        <option value="1" selected>Static (1)</option>
+        <option value="2">Adaptive (2)</option>
+      </select>
+    </div>
+    <div class="ctrl">
+      <label>MaxShift: <strong id="maxShiftVal">-1</strong></label>
+      <input type="range" id="maxShift" min="-1" max="40" value="-1" />
+    </div>
+    <div class="ctrl">
+      <label>Frame: <strong id="frameVal">0</strong></label>
+      <input type="range" id="frameIdx" min="0" max="0" value="0" />
+    </div>
+  </section>
+
+  <main class="grid">
+    <div class="card">
+      <h2>Motion Vector Field <span id="frameMeta">—</span></h2>
+      <canvas id="vecCanvas" width="320" height="240"></canvas>
+      <div class="legend">
+        <span class="dot" style="background: var(--vec)"></span>Local motion vector (vx, vy)
+        &nbsp;·&nbsp;
+        <span class="dot" style="background: var(--accent)"></span>Measurement field box
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Live WASM Pass 2 Warp Preview</h2>
+      <canvas id="warpCanvas" width="320" height="240"></canvas>
+      <div class="legend">Rendered directly via <code>vidstabrs_web::warp_rgba()</code></div>
+    </div>
+
+    <div class="card">
+      <h2>Camera Path — dx(t) (px)</h2>
+      <canvas id="dxChart" width="480" height="180"></canvas>
+      <div class="legend">
+        <span class="dot" style="background: var(--raw)"></span>Raw path
+        &nbsp;·&nbsp;
+        <span class="dot" style="background: var(--smooth)"></span>Smoothed path
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Camera Path — dy(t) (px)</h2>
+      <canvas id="dyChart" width="480" height="180"></canvas>
+      <div class="legend">
+        <span class="dot" style="background: var(--raw)"></span>Raw path
+        &nbsp;·&nbsp;
+        <span class="dot" style="background: var(--smooth)"></span>Smoothed path
+      </div>
+    </div>
+  </main>
+
+  <script type="module">
+    import init, { version, analyze_trf_json, warp_rgba } from "./pkg/vidstabrs_web.js";
+
+    const statusEl = document.getElementById("status");
+    const trfFile = document.getElementById("trfFile");
+    const sampleBtn = document.getElementById("sampleBtn");
+    const smoothingEl = document.getElementById("smoothing");
+    const optAlgoEl = document.getElementById("optAlgo");
+    const optZoomEl = document.getElementById("optZoom");
+    const maxShiftEl = document.getElementById("maxShift");
+    const frameIdxEl = document.getElementById("frameIdx");
+    const vecCanvas = document.getElementById("vecCanvas");
+    const warpCanvas = document.getElementById("warpCanvas");
+    const dxChart = document.getElementById("dxChart");
+    const dyChart = document.getElementById("dyChart");
+
+    let currentTrf = "";
+    let currentData = null;
+    let baseRgba = null;
+
+    function buildSamplePattern(w, h) {
+      const buf = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          const checker = ((Math.floor(x / 32) + Math.floor(y / 32)) % 2) === 0;
+          const border = x < 8 || y < 8 || x >= w - 8 || y >= h - 8;
+          const cross = Math.abs(x - w / 2) < 2 || Math.abs(y - h / 2) < 2;
+          buf[i] = border ? 229 : cross ? 97 : checker ? 42 : 24;
+          buf[i + 1] = border ? 192 : cross ? 175 : checker ? 52 : 30;
+          buf[i + 2] = border ? 123 : cross ? 239 : checker ? 70 : 42;
+          buf[i + 3] = 255;
+        }
+      }
+      return buf;
+    }
+
+    function generateSampleTrf() {
+      let s = "VID.STAB 1\n#      accuracy = 10\n#     shakiness = 5\n#      stepsize = 6\n#   mincontrast = 0.250000\n";
+      s += "Frame 1 (List 0 [])\n";
+      for (let t = 2; t <= 48; t++) {
+        const vx = Math.round(7 * Math.sin(t * 0.55) + 1.5);
+        const vy = Math.round(5 * Math.cos(t * 0.42));
+        const lms = [];
+        for (let gy = 48; gy <= 192; gy += 48) {
+          for (let gx = 56; gx <= 264; gx += 52) {
+            const jx = (gx + gy) % 3 === 0 ? 1 : 0;
+            lms.push(`(LM ${vx + jx} ${vy} ${gx} ${gy} 28 0.720000 0.250000)`);
+          }
+        }
+        s += `Frame ${t} (List ${lms.length} [${lms.join(",")}])\n`;
+      }
+      return s;
+    }
+
+    function drawChart(canvas, rawVals, smoothVals, activeIdx) {
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      if (!rawVals.length) return;
+      const all = rawVals.concat(smoothVals);
+      const minV = Math.min(...all) - 1;
+      const maxV = Math.max(...all) + 1;
+      const span = Math.max(maxV - minV, 1e-3);
+      const xOf = (i) => (rawVals.length > 1 ? (i / (rawVals.length - 1)) * (w - 20) + 10 : w / 2);
+      const yOf = (v) => h - 14 - ((v - minV) / span) * (h - 28);
+
+      // Zero line
+      ctx.strokeStyle = "#262e3d";
+      ctx.lineWidth = 1;
+      const y0 = yOf(0);
+      ctx.beginPath();
+      ctx.moveTo(0, y0);
+      ctx.lineTo(w, y0);
+      ctx.stroke();
+
+      // Raw
+      ctx.strokeStyle = "#56b6c2";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      rawVals.forEach((v, i) => (i === 0 ? ctx.moveTo(xOf(i), yOf(v)) : ctx.lineTo(xOf(i), yOf(v))));
+      ctx.stroke();
+
+      // Smooth
+      ctx.strokeStyle = "#e5c07b";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      smoothVals.forEach((v, i) => (i === 0 ? ctx.moveTo(xOf(i), yOf(v)) : ctx.lineTo(xOf(i), yOf(v))));
+      ctx.stroke();
+
+      // Active frame marker
+      const ax = xOf(activeIdx);
+      ctx.strokeStyle = "rgba(97,175,239,0.7)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(ax, 0);
+      ctx.lineTo(ax, h);
+      ctx.stroke();
+    }
+
+    function renderFrame() {
+      if (!currentData || !currentData.frames.length) return;
+      const idx = Math.min(Number(frameIdxEl.value), currentData.frames.length - 1);
+      const f = currentData.frames[idx];
+      document.getElementById("frameVal").textContent = String(idx + 1);
+      document.getElementById("frameMeta").textContent =
+        `${f.vectors.length} vectors · comp (${f.comp.x.toFixed(1)}, ${f.comp.y.toFixed(1)}) zoom ${f.comp.z.toFixed(1)}%`;
+
+      // Motion vectors overlay
+      const ctx = vecCanvas.getContext("2d");
+      const w = vecCanvas.width, h = vecCanvas.height;
+      ctx.clearRect(0, 0, w, h);
+      for (const [fx, fy, vx, vy, size] of f.vectors) {
+        ctx.strokeStyle = "rgba(97,175,239,0.45)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(fx - size / 2, fy - size / 2, size, size);
+        ctx.strokeStyle = "#98c379";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.lineTo(fx + vx * 2.5, fy + vy * 2.5);
+        ctx.stroke();
+        ctx.fillStyle = "#e5c07b";
+        ctx.fillRect(fx - 1.5, fy - 1.5, 3, 3);
+      }
+
+      // Live WASM Pass 2 warp preview
+      const warped = warp_rgba(baseRgba, w, h, f.comp.x, f.comp.y, f.comp.a, f.comp.z, 2, true);
+      const wctx = warpCanvas.getContext("2d");
+      wctx.putImageData(new ImageData(new Uint8ClampedArray(warped), w, h), 0, 0);
+
+      // Charts
+      drawChart(dxChart, currentData.frames.map((x) => x.raw.x), currentData.frames.map((x) => x.smooth.x), idx);
+      drawChart(dyChart, currentData.frames.map((x) => x.raw.y), currentData.frames.map((x) => x.smooth.y), idx);
+    }
+
+    function recompute() {
+      if (!currentTrf) return;
+      document.getElementById("smoothVal").textContent = smoothingEl.value;
+      document.getElementById("maxShiftVal").textContent = maxShiftEl.value;
+      const json = analyze_trf_json(
+        currentTrf,
+        320,
+        240,
+        Number(smoothingEl.value),
+        Number(optAlgoEl.value),
+        Number(optZoomEl.value),
+        Number(maxShiftEl.value)
+      );
+      currentData = JSON.parse(json);
+      frameIdxEl.max = String(Math.max(0, currentData.frames.length - 1));
+      if (Number(frameIdxEl.value) >= currentData.frames.length) frameIdxEl.value = "1";
+      renderFrame();
+    }
+
+    async function boot() {
+      await init();
+      baseRgba = buildSamplePattern(320, 240);
+      statusEl.textContent = `WASM ready · vidstabrs v${version()} (#![forbid(unsafe_code)])`;
+      currentTrf = generateSampleTrf();
+      recompute();
+    }
+
+    trfFile.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      currentTrf = await file.text();
+      frameIdxEl.value = "1";
+      recompute();
+    });
+    sampleBtn.addEventListener("click", () => {
+      currentTrf = generateSampleTrf();
+      frameIdxEl.value = "1";
+      recompute();
+    });
+    for (const el of [smoothingEl, optAlgoEl, optZoomEl, maxShiftEl]) {
+      el.addEventListener("input", recompute);
+    }
+    frameIdxEl.addEventListener("input", renderFrame);
+
+    boot().catch((err) => {
+      statusEl.textContent = `Error: ${err}`;
+      console.error(err);
+    });
+  </script>
+</body>
+</html>

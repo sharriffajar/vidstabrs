@@ -38,6 +38,6 @@ Legenda:
 
 ## Opsional & Rilis (`crates.io` / `nvm.web.id`)
 
-- [ ] **WASM Motion Vector Visualizer (`crates/vidstabrs-web`, `web/`)** : preview vektor gerak & kurva smoothing langsung di `https://nvm.web.id/vidstabrs/studio/`.
-- [ ] **CI & rilis lintas platform** : GitHub Actions, `cargo-deny`, biner prebuilt `libvidstab.so.1.1`, publikasi **crates.io**.
+- [x] **WASM Motion Vector Visualizer (`crates/vidstabrs-web`, `web/`)** : `#![forbid(unsafe_code)]` via `wasm-bindgen`, API `analyze_trf_json`, `detect_motion_rgba_json`, dan `warp_rgba`, plus UI interaktif `web/index.html` (siap di-deploy ke `https://nvm.web.id/vidstabrs/studio/`).
+- [x] **CI & rilis lintas platform** : GitHub Actions (`.github/workflows/ci.yml`), prebuilt `libvidstab.so.1.1` di GitHub Release `v0.1.0`, dan keempat crate `0.1.0` terpublikasi di **crates.io**.
 - [ ] **Integrasi ke ekosistem NVM** : halaman `nvm.web.id/vidstabrs/` dan pembaruan node `flt-vidstab` di `/notes/ffmpeg-rust-rewrite-map/` dari *True Blindspot* ke *NVM Lab Shipped [C-ABI Drop-In]*.
