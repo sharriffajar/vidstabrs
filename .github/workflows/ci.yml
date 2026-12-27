@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-abi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run workspace tests
+        run: cargo test --workspace
+      - name: Build release libvidstab.so.1.1
+        run: |
+          cargo build --release -p vidstabrs-capi
+          cp -f target/release/libvidstab.so target/release/libvidstab.so.1.1
+      - name: Verify SONAME, no libgomp, and 74+6 ABI symbols
+        run: |
+          readelf -d target/release/libvidstab.so.1.1 | grep -E 'SONAME|NEEDED'
+          ! ldd target/release/libvidstab.so.1.1 | grep -q libgomp
+          gcc -O2 scripts/dlopen_probe.c -ldl -o /tmp/dlopen_probe
+          /tmp/dlopen_probe target/release/libvidstab.so.1.1

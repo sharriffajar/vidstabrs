@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Optional wgpu WGSL compute backend for vidstabrs (Pass 1 SAD grid + Pass 2 bicubic affine warp)"
 
 [dependencies]
