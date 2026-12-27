@@ -1,0 +1,89 @@
+# Audited libvidstab C ABI symbols (target SONAME: libvidstab.so.1.1)
+# Reference: /lib/x86_64-linux-gnu/libvidstab.so.1.1 (system libvidstab)
+# System DT_NEEDED: libm.so.6, libgomp.so.1, libc.so.6
+# Primary consumers: FFmpeg vidstabdetect & vidstabtransform (--enable-libvidstab)
+
+## Motion detection (Pass 1)
+vsMotionDetectGetDefaultConfig
+vsMotionDetectGetConfig
+vsMotionDetectGetFrameInfo
+vsMotionDetectInit
+vsMotionDetection
+vsMotionDetectionCleanup
+
+## Transform file I/O & serialization
+vsPrepareFile
+vsReadFileVersion
+vsReadFromFile
+vsReadLocalMotionsFile
+vsReadOldTransforms
+vsRestoreLocalmotions
+vsStoreLocalmotions
+vsWriteToFile
+
+## Global transform smoothing & stabilization (Pass 2)
+vsTransformDataInit
+vsTransformDataCleanup
+vsTransformGetDefaultConfig
+vsTransformGetConfig
+vsTransformGetSrcFrameInfo
+vsTransformGetDestFrameInfo
+vsTransformationsInit
+vsTransformationsCleanup
+vsPreprocessTransforms
+vsLowPassTransforms
+vsLocalmotions2Transforms
+vsMotionsToTransform
+vsSimpleMotionsToTransform
+vsTransformPrepare
+vsGetNextTransform
+vsDoTransform
+vsTransformFinish
+vsGradientDescent
+vsCalcAngle
+vsArrayToTransform
+vsTransformToArray
+
+## Frame utilities
+vsFrameAllocate
+vsFrameCopy
+vsFrameCopyPlane
+vsFrameFillFromBuffer
+vsFrameFree
+vsFrameInfoInit
+vsFrameIsNull
+vsFrameNull
+vsFramesEqual
+vsGetPlaneHeightSubS
+vsGetPlaneWidthSubS
+
+## Internal array, vector, allocator & logging helpers
+vs_array
+vs_array_copy
+vs_array_free
+vs_array_new
+vs_array_plus
+vs_array_print
+vs_array_scale
+vs_array_swap
+vs_array_zero
+vs_free
+vs_log
+vs_log_level
+vs_malloc
+vs_realloc
+vs_strdup
+vs_vector_append
+vs_vector_append_dup
+vs_vector_concat
+vs_vector_del
+vs_vector_filter
+vs_vector_fini
+vs_vector_get
+vs_vector_init
+vs_vector_resize
+vs_vector_set
+vs_vector_set_dup
+vs_vector_size
+vs_vector_zero
+vs_zalloc

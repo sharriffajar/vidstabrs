@@ -1,0 +1,9 @@
+[package]
+name = "vidstabrs-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Pure-Rust core motion detection, smoothing, and frame warping for vidstabrs"
+
+[dependencies]

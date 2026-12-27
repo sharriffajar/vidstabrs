@@ -1,0 +1,14 @@
+[package]
+name = "vidstabrs-capi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Drop-in libvidstab.so.1.1 C ABI layer for vidstabrs"
+
+[lib]
+name = "vidstab"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+vidstabrs-core.workspace = true

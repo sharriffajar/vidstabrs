@@ -1,0 +1,10 @@
+[package]
+name = "vidstabrs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Pure-Rust drop-in libvidstab 2-pass video stabilization facade"
+
+[dependencies]
+vidstabrs-core.workspace = true

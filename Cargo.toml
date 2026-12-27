@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/vidstabrs",
+    "crates/vidstabrs-core",
+    "crates/vidstabrs-capi",
+    "crates/vidstabrs-diff-test",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.78"
+repository = "https://github.com/sharriffajar/vidstabrs"
+homepage = "https://nvm.web.id/vidstabrs/"
+keywords = ["vidstab", "stabilization", "video", "ffmpeg", "motion"]
+categories = ["multimedia::video"]
+
+[workspace.dependencies]
+vidstabrs-core = { path = "crates/vidstabrs-core", version = "0.1.0" }
