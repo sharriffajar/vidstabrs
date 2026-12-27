@@ -5,6 +5,7 @@ members = [
     "crates/vidstabrs-core",
     "crates/vidstabrs-capi",
     "crates/vidstabrs-diff-test",
+    "crates/vidstabrs-gpu",
 ]
 
 [workspace.package]

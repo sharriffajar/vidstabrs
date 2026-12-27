@@ -5,12 +5,14 @@
 //! This crate is 100% safe Rust (`#![forbid(unsafe_code)]`) with zero OpenMP dependencies.
 
 pub mod motion;
+pub mod pool;
 pub mod smooth;
 pub mod trf;
 pub mod types;
 pub mod warp;
 
 pub use motion::{box_blur_luma, field_contrast, init_fields, MotionDetectFields, MotionDetector};
+pub use pool::{transform_planar_parallel, warp_plane_parallel, ScratchBuffer, ScratchPool};
 pub use smooth::{
     array_to_transform, calc_angle, calc_required_zoom, gradient_descent,
     local_motions_to_transforms, low_pass_transforms, mean_f64, median_f64,

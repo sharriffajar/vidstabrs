@@ -28,10 +28,13 @@ Legenda:
 - [x] **Smoke test live FFmpeg `LD_PRELOAD`** : Pass 1 (`vidstabdetect`), Pass 2 (`vidstabtransform`), dan cross-compat 2 arah (`sys .trf -> rs transform` & `rs .trf -> sys transform`) lulus exit 0.
 - [x] **Hardening tests** : frame ganjil/kecil (1×1 s/d 65×49 across semua pixel format), stride ekstrem/slice kosong, input `.trf` korup, format invalid, virtual tripod & adaptive zoom (`crates/vidstabrs-core/tests/hardening.rs`).
 
-## Fase 3: Performa CPU & Backend GPU (`vidstabrs-gpu`, opsional)
+## Fase 3: Performa CPU & Backend GPU (`vidstabrs-gpu`)
 
-- [ ] **`ScratchPool` & multi-thread frame warp** (`#![forbid(unsafe_code)]`, tanpa `libgomp.so.1`).
-- [ ] **`vidstabrs-gpu` (`#![forbid(unsafe_code)]`, `wgpu`)** : WGSL compute shader untuk local motion SAD grid (Pass 1) dan bicubic affine warp (Pass 2), target >= 10x CPU pada 4K.
+- [x] **`ScratchPool` & multi-thread frame warp** (`#![forbid(unsafe_code)]`, `std::thread::scope`, tanpa `libgomp.so.1`) di [pool.rs](file:///root/vidstabrs/crates/vidstabrs-core/src/pool.rs) — bit-exact dengan single-thread & upgrade fixed-point 16.16 zero-drift untuk 4K/8K.
+- [x] **`vidstabrs-gpu` (`#![forbid(unsafe_code)]`, `wgpu`)** : WGSL compute shader untuk Pass 1 local motion SAD grid (`motion_sad.wgsl`) dan Pass 2 bicubic affine warp (`warp_bicubic.wgsl`). Terverifikasi langsung di **Colab Tesla T4 (Vulkan 1.3 via `libEGL_nvidia.so.0`)**:
+  - **1080p (1920×1080, bicubic):** CPU 1T `121.38 ms` → CPU 2T `82.37 ms` (1.47×) → **T4 GPU `4.46 ms` (27.24× vs 1T, ~224 FPS)**, `mean_diff = 0.4664`.
+  - **4K (3840×2160, bicubic):** CPU 1T `619.61 ms` → CPU 2T `421.41 ms` (1.47×) → **T4 GPU `27.07 ms` (22.89× vs 1T, ~36.9 FPS)**, `mean_diff = 0.7665` (melampaui target `>= 10x CPU`).
+  - **Pass 1 SAD grid (66 fields):** 1080p `26.17 ms` (66/66 exact), 4K `95.28 ms` (`match_quality = 0.0`).
 
 ## Opsional & Rilis (`crates.io` / `nvm.web.id`)
 

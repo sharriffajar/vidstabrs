@@ -189,16 +189,16 @@ pub fn warp_plane(
     let cx = width as f64 * 0.5;
     let cy = height as f64 * 0.5;
 
-    // Fixed-point 24.8 increments per step in destination x.
-    let dxs_dx_fp = (ca * 256.0).round() as i32;
-    let dys_dx_fp = (sa * 256.0).round() as i32;
+    // Fixed-point 16.16 increments per step in destination x (zero drift at 4K/8K).
+    let dxs_dx_fp = (ca * 65536.0).round() as i64;
+    let dys_dx_fp = (sa * 65536.0).round() as i64;
 
     for y in 0..height {
         let dy = y as f64 - cy;
         let row_sx0 = cx + ca * (-cx) - sa * dy - tx;
         let row_sy0 = cy + sa * (-cx) + ca * dy - ty;
-        let mut sx_fp = (row_sx0 * 256.0).round() as i32;
-        let mut sy_fp = (row_sy0 * 256.0).round() as i32;
+        let mut sx_fp = (row_sx0 * 65536.0).round() as i64;
+        let mut sy_fp = (row_sy0 * 65536.0).round() as i64;
 
         let drow = y as usize * dst_stride;
         if drow + w > dst.len() {
@@ -210,7 +210,16 @@ pub fn warp_plane(
                 BorderType::KeepBorder => *px,
                 BorderType::CropBorder => border_val,
             };
-            *px = sample_plane(mode, sx_fp, sy_fp, src, src_stride, width, height, def);
+            *px = sample_plane(
+                mode,
+                (sx_fp >> 8) as i32,
+                (sy_fp >> 8) as i32,
+                src,
+                src_stride,
+                width,
+                height,
+                def,
+            );
             sx_fp = sx_fp.wrapping_add(dxs_dx_fp);
             sy_fp = sy_fp.wrapping_add(dys_dx_fp);
         }
