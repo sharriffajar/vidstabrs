@@ -31,10 +31,10 @@ Legenda:
 ## Fase 3: Performa CPU & Backend GPU (`vidstabrs-gpu`)
 
 - [x] **`ScratchPool` & multi-thread frame warp** (`#![forbid(unsafe_code)]`, `std::thread::scope`, tanpa `libgomp.so.1`) di [pool.rs](file:///root/vidstabrs/crates/vidstabrs-core/src/pool.rs) — bit-exact dengan single-thread & upgrade fixed-point 16.16 zero-drift untuk 4K/8K.
-- [x] **`vidstabrs-gpu` (`#![forbid(unsafe_code)]`, `wgpu`)** : WGSL compute shader untuk Pass 1 local motion SAD grid (`motion_sad.wgsl`) dan Pass 2 bicubic affine warp (`warp_bicubic.wgsl`). Terverifikasi langsung di **Colab Tesla T4 (Vulkan 1.3 via `libEGL_nvidia.so.0`)**:
-  - **1080p (1920×1080, bicubic):** CPU 1T `121.38 ms` → CPU 2T `82.37 ms` (1.47×) → **T4 GPU `4.46 ms` (27.24× vs 1T, ~224 FPS)**, `mean_diff = 0.4664`.
-  - **4K (3840×2160, bicubic):** CPU 1T `619.61 ms` → CPU 2T `421.41 ms` (1.47×) → **T4 GPU `27.07 ms` (22.89× vs 1T, ~36.9 FPS)**, `mean_diff = 0.7665` (melampaui target `>= 10x CPU`).
-  - **Pass 1 SAD grid (66 fields):** 1080p `26.17 ms` (66/66 exact), 4K `95.28 ms` (`match_quality = 0.0`).
+- [x] **`vidstabrs-gpu` (`#![forbid(unsafe_code)]`, `wgpu`)** : WGSL compute shader untuk Pass 1 local motion SAD grid (`motion_sad.wgsl`), Pass 2 bicubic affine warp (`warp_bicubic.wgsl`), dan persistent `WarpSession` (zero per-frame GPU allocation). Terverifikasi langsung di **Colab Tesla T4 (Vulkan 1.3 via `libEGL_nvidia.so.0`)**:
+  - **1080p (1920×1080, bicubic):** CPU 1T `114.29 ms` → CPU 2T `75.30 ms` (1.52×) → GPU alloc/frame `4.35 ms` (26.28×) → **`WarpSession` `1.24 ms` (92.07× vs 1T, 805.6 FPS)** → pure kernel `0.384 ms` (297.3×, 2,602 FPS), `mean_diff = 0.4920`.
+  - **4K (3840×2160, bicubic):** CPU 1T `465.77 ms` → CPU 2T `301.72 ms` (1.54×) → GPU alloc/frame `26.12 ms` (17.83×) → **`WarpSession` `13.09 ms` (35.57× vs 1T, 76.4 FPS)** → pure kernel `3.092 ms` (150.6×, 323 FPS), `mean_diff = 0.8192`.
+  - **Pass 1 SAD grid (66 fields, non-periodic):** 1080p `26.50 ms` (**66/66 exact**), 4K `59.34 ms` (**66/66 exact**).
 
 ## Opsional & Rilis (`crates.io` / `nvm.web.id`)
 

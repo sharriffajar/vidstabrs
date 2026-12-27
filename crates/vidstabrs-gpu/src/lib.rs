@@ -249,6 +249,73 @@ impl GpuContext {
         Ok(out)
     }
 
+    /// Create a persistent GPU warp session that reuses all GPU buffers, bind groups,
+    /// and staging memory across frames at a fixed `(width, height)`.
+    pub fn create_warp_session(&self, width: u32, height: u32) -> WarpSession<'_> {
+        let total_px = (width as usize) * (height as usize);
+        let word_count = (total_px + 3) / 4;
+        let padded_bytes = (word_count * 4).max(4) as u64;
+
+        let ubuf = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("warp-session-params"),
+            size: std::mem::size_of::<WarpParams>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let sbuf = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("warp-session-src"),
+            size: padded_bytes,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let dbuf = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("warp-session-dst"),
+            size: padded_bytes,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let rbuf = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("warp-session-readback"),
+            size: padded_bytes,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let bgl = self.warp_pipeline.get_bind_group_layout(0);
+        let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("warp-session-bg"),
+            layout: &bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: ubuf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: sbuf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: dbuf.as_entire_binding(),
+                },
+            ],
+        });
+
+        WarpSession {
+            ctx: self,
+            width,
+            height,
+            total_px,
+            word_count,
+            padded_bytes,
+            ubuf,
+            sbuf,
+            dbuf,
+            rbuf,
+            bg,
+        }
+    }
+
     /// Run Pass 1 local motion SAD grid search on the GPU.
     #[allow(clippy::too_many_arguments)]
     pub fn detect_fields(
@@ -411,5 +478,156 @@ impl GpuContext {
         drop(data);
         rbuf.unmap();
         Ok(out)
+    }
+}
+
+/// Persistent GPU warp session avoiding per-frame buffer/bind-group allocations.
+pub struct WarpSession<'a> {
+    ctx: &'a GpuContext,
+    width: u32,
+    height: u32,
+    total_px: usize,
+    word_count: usize,
+    padded_bytes: u64,
+    ubuf: wgpu::Buffer,
+    sbuf: wgpu::Buffer,
+    dbuf: wgpu::Buffer,
+    rbuf: wgpu::Buffer,
+    bg: wgpu::BindGroup,
+}
+
+impl<'a> WarpSession<'a> {
+    /// Upload `src` once into the reusable GPU storage buffer.
+    pub fn upload_src(&self, src: &[u8]) -> Result<(), String> {
+        if src.len() < self.total_px {
+            return Err("source buffer smaller than width*height".into());
+        }
+        if self.total_px == self.padded_bytes as usize {
+            self.ctx
+                .queue
+                .write_buffer(&self.sbuf, 0, &src[..self.total_px]);
+        } else {
+            let mut pad = vec![0u8; self.padded_bytes as usize];
+            pad[..self.total_px].copy_from_slice(&src[..self.total_px]);
+            self.ctx.queue.write_buffer(&self.sbuf, 0, &pad);
+        }
+        Ok(())
+    }
+
+    /// Warp `src` into caller-provided `dst` reusing all GPU buffers and bind groups.
+    #[allow(clippy::too_many_arguments)]
+    pub fn warp_into(
+        &self,
+        src: &[u8],
+        dst: &mut [u8],
+        tx: f64,
+        ty: f64,
+        alpha: f64,
+        zoom: f64,
+        mode: Interpolation,
+        border_val: u8,
+    ) -> Result<(), String> {
+        if dst.len() < self.total_px {
+            return Err("dest buffer smaller than width*height".into());
+        }
+        self.upload_src(src)?;
+        let z = (1.0 + zoom / 100.0).max(0.01);
+        let inv_z = 1.0 / z;
+        let params = WarpParams {
+            width: self.width,
+            height: self.height,
+            ca: ((-alpha).cos() * inv_z) as f32,
+            sa: ((-alpha).sin() * inv_z) as f32,
+            tx: tx as f32,
+            ty: ty as f32,
+            mode: mode as u32,
+            border_val: border_val as u32,
+        };
+
+        self.ctx
+            .queue
+            .write_buffer(&self.ubuf, 0, bytemuck::bytes_of(&params));
+
+        let mut enc = self
+            .ctx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("warp-session-enc"),
+            });
+        {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("warp-session-pass"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&self.ctx.warp_pipeline);
+            pass.set_bind_group(0, &self.bg, &[]);
+            pass.dispatch_workgroups(((self.word_count + 255) / 256) as u32, 1, 1);
+        }
+        enc.copy_buffer_to_buffer(&self.dbuf, 0, &self.rbuf, 0, self.padded_bytes);
+        self.ctx.queue.submit(Some(enc.finish()));
+
+        let slice = self.rbuf.slice(..);
+        let (tx_done, rx_done) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx_done.send(r);
+        });
+        self.ctx.device.poll(wgpu::Maintain::Wait);
+        rx_done
+            .recv()
+            .map_err(|_| "map_async channel closed".to_string())?
+            .map_err(|e| format!("map_async failed: {e}"))?;
+
+        let data = slice.get_mapped_range();
+        dst[..self.total_px].copy_from_slice(&data[..self.total_px]);
+        drop(data);
+        self.rbuf.unmap();
+        Ok(())
+    }
+
+    /// Execute pure GPU compute kernel without CPU readback (measures raw shader speed).
+    #[allow(clippy::too_many_arguments)]
+    pub fn dispatch_gpu_only(
+        &self,
+        iters: usize,
+        tx: f64,
+        ty: f64,
+        alpha: f64,
+        zoom: f64,
+        mode: Interpolation,
+        border_val: u8,
+    ) {
+        let z = (1.0 + zoom / 100.0).max(0.01);
+        let inv_z = 1.0 / z;
+        let params = WarpParams {
+            width: self.width,
+            height: self.height,
+            ca: ((-alpha).cos() * inv_z) as f32,
+            sa: ((-alpha).sin() * inv_z) as f32,
+            tx: tx as f32,
+            ty: ty as f32,
+            mode: mode as u32,
+            border_val: border_val as u32,
+        };
+        self.ctx
+            .queue
+            .write_buffer(&self.ubuf, 0, bytemuck::bytes_of(&params));
+
+        let mut enc = self
+            .ctx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("warp-gpu-only-enc"),
+            });
+        for _ in 0..iters {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("warp-gpu-only-pass"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&self.ctx.warp_pipeline);
+            pass.set_bind_group(0, &self.bg, &[]);
+            pass.dispatch_workgroups(((self.word_count + 255) / 256) as u32, 1, 1);
+        }
+        self.ctx.queue.submit(Some(enc.finish()));
+        self.ctx.device.poll(wgpu::Maintain::Wait);
     }
 }

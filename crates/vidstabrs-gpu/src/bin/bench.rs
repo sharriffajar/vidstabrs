@@ -7,8 +7,16 @@ use vidstabrs_core::{
 use vidstabrs_gpu::GpuContext;
 
 fn bench_resolution(name: &str, w: usize, h: usize, iters: usize, gpu: Option<&GpuContext>) {
+    // Non-periodic texture so Pass 1 SAD grid has a unique exact (0, 0) match.
     let src: Vec<u8> = (0..(w * h))
-        .map(|i: usize| ((i.wrapping_mul(37) ^ (i >> 4)) & 0xFF) as u8)
+        .map(|i: usize| {
+            let x = (i % w) as u64;
+            let y = (i / w) as u64;
+            let hash = x
+                .wrapping_mul(0x9E37_79B9)
+                .wrapping_add(y.wrapping_mul(0x85EB_CA6B));
+            ((hash ^ (hash >> 13)) & 0xFF) as u8
+        })
         .collect();
     let pool = ScratchPool::with_capacity(2, w * h);
     let mut dst_buf = pool.acquire(w * h);
@@ -96,12 +104,6 @@ fn bench_resolution(name: &str, w: usize, h: usize, iters: usize, gpu: Option<&G
                 .expect("gpu warp");
         }
         let gpu_ms = t2.elapsed().as_secs_f64() * 1000.0 / iters as f64;
-        let max_diff = ref_cpu
-            .iter()
-            .zip(gpu_out.iter())
-            .map(|(&a, &b)| a.abs_diff(b))
-            .max()
-            .unwrap_or(0);
         let mean_diff: f64 = ref_cpu
             .iter()
             .zip(gpu_out.iter())
@@ -109,9 +111,39 @@ fn bench_resolution(name: &str, w: usize, h: usize, iters: usize, gpu: Option<&G
             .sum::<f64>()
             / (w * h) as f64;
         println!(
-            "  -> GPU ({}): {gpu_ms:.2} ms/frame ({:.2}x vs 1T) | max_diff={max_diff} mean_diff={mean_diff:.4}",
-            ctx.adapter_name(),
+            "  -> GPU alloc/frame  : {gpu_ms:.2} ms/frame ({:.2}x vs 1T) | mean_diff={mean_diff:.4}",
             cpu_1t_ms / gpu_ms.max(0.001)
+        );
+
+        // Persistent WarpSession (zero per-frame GPU allocation)
+        let session = ctx.create_warp_session(w as u32, h as u32);
+        let mut gpu_dst = vec![0u8; w * h];
+        session
+            .warp_into(&src, &mut gpu_dst, 4.25, -2.75, 0.025, 1.5, Interpolation::BiCubic, 0)
+            .expect("session warmup");
+        let t3 = Instant::now();
+        for _ in 0..iters {
+            session
+                .warp_into(&src, &mut gpu_dst, 4.25, -2.75, 0.025, 1.5, Interpolation::BiCubic, 0)
+                .expect("session warp");
+        }
+        let session_ms = t3.elapsed().as_secs_f64() * 1000.0 / iters as f64;
+        println!(
+            "  -> GPU WarpSession  : {session_ms:.2} ms/frame ({:.2}x vs 1T, {:.1} FPS) [upload+compute+readback]",
+            cpu_1t_ms / session_ms.max(0.001),
+            1000.0 / session_ms.max(0.001)
+        );
+
+        // Pure GPU compute kernel throughput (no PCIe round-trip)
+        let gpu_iters = iters * 10;
+        session.upload_src(&src).expect("upload");
+        let t4 = Instant::now();
+        session.dispatch_gpu_only(gpu_iters, 4.25, -2.75, 0.025, 1.5, Interpolation::BiCubic, 0);
+        let kernel_ms = t4.elapsed().as_secs_f64() * 1000.0 / gpu_iters as f64;
+        println!(
+            "  -> GPU kernel only  : {kernel_ms:.3} ms/frame ({:.1}x vs 1T, {:.0} FPS) [shader throughput]",
+            cpu_1t_ms / kernel_ms.max(0.0001),
+            1000.0 / kernel_ms.max(0.0001)
         );
 
         // Pass 1 motion SAD grid check
